@@ -1400,6 +1400,13 @@ static void refloat_thd(void *arg) {
             // Normal two-wheel riding: ADC1 = throttle, ADC2 = brake
             // ADC filtering and mapping is done before the switch.
 
+            // Anti-loop multiplier: computed every tick (not just while accelerating) so
+            // d->anti_loop_mult_value is always fresh for the UI (realtime data), which
+            // uses it to show the setpoint indicator while the limiter is engaging.
+            // Reset to 1.0 (no effect) whenever anti-loop mode isn't selected.
+            d->anti_loop_mult_value =
+                d->float_conf.wheelie_enabled == WHEELIE_MODE_ANTI_LOOP ? anti_loop_mult(d) : 1.0f;
+
             float deadband = d->float_conf.throttle_current_deadband;
             float brake_current_max =
                 (d->float_conf.throttle_brake_percent / 100.0f) * d->motor.current_min;
@@ -1432,9 +1439,7 @@ static void refloat_thd(void *arg) {
                 // Anti-loop: fade (and past the fade band, reverse) the throttle current
                 // as pitch approaches the wheelie angle, so the board can't be
                 // accelerated into looping over backward. See anti_loop_mult().
-                if (d->float_conf.wheelie_enabled == WHEELIE_MODE_ANTI_LOOP) {
-                    current *= anti_loop_mult(d);
-                }
+                current *= d->anti_loop_mult_value;
             }
 
             // set current request. Ignore current below deadband

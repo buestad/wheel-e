@@ -129,6 +129,10 @@ typedef struct {
     // Anti-loop (WHEELIE_MODE_ANTI_LOOP): filtered pitch rate used as the D-term that
     // predicts where the pitch is heading, see anti_loop_mult() in main.c.
     EMA anti_loop_rate;
+    // Last computed anti_loop_mult() result (1.0 = no effect, reset whenever anti-loop
+    // mode isn't selected); exposed via realtime data so the UI can tell when the
+    // limiter is actively fading/reversing throttle in STATE_THROTTLE.
+    float anti_loop_mult_value;
 
     // Wheelie mode switch via the wheelie button (stationary only), see
     // mode_switch_update() in main.c. The confirmation sound's own state lives in

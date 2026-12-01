@@ -227,10 +227,12 @@ The current realtime-data protocol sends the internal state in bits 26-24 of `st
 - Added `float cruise_pid_i` — running integral accumulator for cruise PI controller (amps)
 - Added `float wheelie_throttle_offset` — the runtime offset currently added to the wheelie setpoint by throttle twist (`wheelie_throttle_angle * adc1_mapped`); 0 when not wheelieing or when the throttle isn't twisted, exposed to the UI via realtime data
 - Added `EMA anti_loop_rate` — low-pass filtered `d->imu.pitch_rate`, used as the predictive D-term in `anti_loop_mult()` (anti-loop throttle mode)
+- Added `float anti_loop_mult_value` — last `anti_loop_mult()` result (1.0 outside `WHEELIE_MODE_ANTI_LOOP`), computed every `STATE_THROTTLE` tick and exposed via realtime data so the UI can show the orange setpoint indicator while the limiter is actively fading/reversing throttle
 
 ### `src/rt_data.h`
 - Added `S(throttle_val)` to the `RT_DATA_ITEMS` macro — sends `d->throttle_val` as a realtime data item to the UI
 - Added `S(wheelie_throttle_offset)` to the `RT_DATA_RUNTIME_ITEMS` macro — sends `d->wheelie_throttle_offset` as a realtime data item, only while `STATE_RUNNING` (reads as `NaN` otherwise, so the UI never shows a stale value)
+- Added `S(anti_loop_mult_value, "anti_loop_mult")` to the `RT_DATA_ITEMS` macro (always sent, unlike `setpoint` which is `RT_DATA_RUNTIME_ITEMS`/`STATE_RUNNING`-only) — lets the UI tell when `WHEELIE_MODE_ANTI_LOOP` is actively fading/reversing throttle in `STATE_THROTTLE`, where `setpoint` itself is never updated
 
 ### `src/motor_control.h` / `src/motor_control.c`
 - Added `uint8_t can_forward_id` to `MotorControl` — stores the configured CAN ID from config
@@ -423,15 +425,16 @@ case STATE_THROTTLE: {
 
 #### Anti-loop mode (`WHEELIE_MODE_ANTI_LOOP`)
 
-`wheelie_enabled` was changed from a `bool` to the `WheelieMode` enum (`WHEELIE_MODE_OFF` / `WHEELIE_MODE_BALANCE` / `WHEELIE_MODE_ANTI_LOOP`). `WHEELIE_MODE_BALANCE` is the original wheelie assist described above (entry calls `engage()` into `STATE_RUNNING`). `WHEELIE_MODE_ANTI_LOOP` never engages the balance loop; instead, entirely within `STATE_THROTTLE`, it multiplies the throttle-derived current by `anti_loop_mult()` so a rider can't accelerate the bike into looping over backward:
+`wheelie_enabled` was changed from a `bool` to the `WheelieMode` enum (`WHEELIE_MODE_OFF` / `WHEELIE_MODE_BALANCE` / `WHEELIE_MODE_ANTI_LOOP`). `WHEELIE_MODE_BALANCE` is the original wheelie assist described above (entry calls `engage()` into `STATE_RUNNING`). `WHEELIE_MODE_ANTI_LOOP` never engages the balance loop; instead, entirely within `STATE_THROTTLE`, it multiplies the throttle-derived current by the (always computed, so `d->anti_loop_mult_value` is fresh for the UI) `anti_loop_mult()` result so a rider can't accelerate the bike into looping over backward:
 
 ```c
+d->anti_loop_mult_value =
+    d->float_conf.wheelie_enabled == WHEELIE_MODE_ANTI_LOOP ? anti_loop_mult(d) : 1.0f;
+// ...
 } else if (d->throttle_val > 0) {
     current = d->throttle_val * d->motor.current_max;
     // ... soft speed limit fade ...
-    if (d->float_conf.wheelie_enabled == WHEELIE_MODE_ANTI_LOOP) {
-        current *= anti_loop_mult(d);
-    }
+    current *= d->anti_loop_mult_value;
 }
 ```
 
@@ -492,6 +495,9 @@ The PID setpoint itself is not an issue: `reset_runtime_vars()` seeds `setpoint`
 - Added `s_Throttle` and `s_Cruise` to the `pkgStateIsError` exclusion list — neither state is treated as a fault
 - Added `["throttle_val", ...]` to the realtime data item map — the combined throttle/brake value (-1 to +1) is plotted in the live data graph
 - Added `["wheelie_throttle_offset", ...]` to the realtime data item map — plotted in the "pitch" scaling group alongside `setpoint`
+- Added `["anti_loop_mult", ...]` to the realtime data item map — the Anti-loop throttle multiplier, not visible by default
+- Replaced the orange "setpoint" bike silhouette on the pitch HUD with a single ground line (`pitchSetpointGroundPath`), tangent to the back wheel and rotating around its center (same pivot the bike shapes already use) instead of redrawing the whole bike shape
+- The orange line/"setpoint" readout texts now also show (reusing the existing `runtimeOpacity` fade) while `WHEELIE_MODE_ANTI_LOOP` is actively fading/reversing throttle (`state.rtData["anti_loop_mult"] < 1.0`), not just while actually wheelieing (`state.pkgState === state.s_Running`); in the Anti-loop case there's no ramped setpoint to show, so the line is drawn at the configured `wheelie_target_pitch` instead
 - Added `throttleGauge`: a dial widget in the HUD that reads `state.rtData["throttle_val"]` and displays throttle/brake percentage on a ±100% dial labelled "throttle"
 - `throttleGauge` switches modes while in wheelie mode (`state.pkgState === state.s_Running`): the dial shows `state.rtData["wheelie_throttle_offset"]` on a fixed ±10° scale (matching the `wheelie_throttle_angle` setting bounds) instead of the throttle percentage, reading 0° when the throttle isn't twisted, and the label changes from "throttle" to "angle mode"
 - Rebranded user-facing text from "Refloat" / "board" to "Wheel-E" / "bike" (page name, dialogs, enable/disable buttons, backup labels, log prefixes)

@@ -2304,6 +2304,7 @@ Item {
         ["remote.setpoint", {"name": "Remote Setpoint", "color": "#803a4d", "visible": false, "scalingGroup": "pitch"}],
         ["setpoint", {"name": "Setpoint", "color": "#e57e20", "visible": true, "scalingGroup": "pitch"}],
         ["wheelie_throttle_offset", {"name": "Wheelie Throttle Offset", "color": "#a2678e", "visible": false, "scalingGroup": "pitch"}],
+        ["anti_loop_mult", {"name": "Anti-loop Multiplier", "color": "#63c339", "visible": false, "scalingGroup": "current"}],
 
         ["speed", {"name": "Speed", "color": "#3f9469", "visible": false}],
         ["batt_voltage", {"name": "Battery Voltage", "color": "#6e6ee0", "visible": false}],
@@ -7358,11 +7359,19 @@ Item {
                         property real balancePitchValue: state.rtData["balance_pitch"]
                         property real setpointValue: state.rtData["setpoint"]
 
+                        // Orange "setpoint" line/readout: shown while actually wheelieing
+                        // (STATE_RUNNING), or while Anti-loop mode is actively fading/reversing
+                        // the throttle (anti_loop_mult < 1.0, always sent, unlike "setpoint"
+                        // which is STATE_RUNNING-only).
+                        property bool wheelieMode: state.pkgState === state.s_Running
+                        property real antiLoopMultValue: state.rtData["anti_loop_mult"]
+                        property bool antiLoopHit: antiLoopMultValue < 1.0
+
                         property real runtimeOpacity: 0
 
                         states: State {
                             name: "running";
-                            when: state.pkgState === state.s_Running
+                            when: wheelieMode || antiLoopHit
                             PropertyChanges {target: pitch; runtimeOpacity: 1;}
                         }
 
@@ -7401,6 +7410,8 @@ Item {
                         onPitchValueChanged: pitchCanvas.requestPaint()
                         onBalancePitchValueChanged: pitchCanvas.requestPaint()
                         onSetpointValueChanged: pitchCanvas.requestPaint()
+                        onAntiLoopMultValueChanged: pitchCanvas.requestPaint()
+                        onRuntimeOpacityChanged: pitchCanvas.requestPaint()
 
                         Canvas {
                             id: pitchCanvas
@@ -7460,6 +7471,15 @@ Item {
                                 scale: Qt.size(pitchCanvas.scale, pitchCanvas.scale)
                                 PathSvg {path: "m -94.467655,27.344768 a 21.978792,22.138835 0 1 0 43.957582,0 21.978792,22.138835 0 1 0 -43.957582,0 z"}
                             }
+                            // Ground line spanning the two wheels' footprint (front wheel's left
+                            // edge to back wheel's right edge), tangent to the back wheel at 0°.
+                            // Rotates with the setpoint around the back wheel center (same pivot
+                            // as the bike paths below), instead of drawing the whole bike shape.
+                            Path {
+                                id: pitchSetpointGroundPath
+                                scale: Qt.size(pitchCanvas.scale, pitchCanvas.scale)
+                                PathSvg {path: "M -94.5 50.5 L 96 50.5"}
+                            }
 
 
                             function paintPath(context, paths, rotation, origoX, origoY, color) {
@@ -7482,7 +7502,16 @@ Item {
                             onPaint: {
                                 var context = getContext("2d");
                                 context.reset()
-                                paintPath(context, [pitchBikeFramePath, pitchBikeForkPath, pitchBikeSeatPath, pitchBikeWheel1Path, pitchBikeWheel2Path], parent.setpointValue, 73.95, 28.37, "orange");
+                                if (parent.runtimeOpacity > 0) {
+                                    // While wheelieing, show the ramped setpoint; while just
+                                    // Anti-loop is hitting (no active setpoint to ramp toward),
+                                    // show the configured Wheelie Target Pitch instead.
+                                    var orangeAngle = parent.wheelieMode ? parent.setpointValue
+                                        : (packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_target_pitch") : 0);
+                                    context.globalAlpha = parent.runtimeOpacity;
+                                    paintPath(context, [pitchSetpointGroundPath], orangeAngle, 73.95, 28.37, "orange");
+                                    context.globalAlpha = 1.0;
+                                }
                                 paintPath(context, [pitchBikeFramePath, pitchBikeForkPath, pitchBikeSeatPath, pitchBikeWheel1Path, pitchBikeWheel2Path], parent.balancePitchValue, 73.95, 28.37, "lightAccent");
                                 paintPath(context, [pitchBikeFramePath, pitchBikeForkPath, pitchBikeSeatPath, pitchBikeWheel1Path, pitchBikeWheel2Path], parent.pitchValue, 73.95, 28.37, "lightText");
                                 //paintPath(context, [pitchBoardPath], parent.balancePitchValue, "lightAccent");
