@@ -25,11 +25,21 @@
 
 #define TONE_LENGTH 0.1f
 
+// Mode-switch confirmation tone (haptic_feedback_play_mode_switch()): internal
+// constants, not exposed as config.
+#define MODE_SWITCH_CLICK_GAP 0.15f  // s, gap between confirmation clicks
+#define MODE_SWITCH_OFF_TONE_FREQUENCY 220  // Hz, single long "Off" confirmation tone
+#define MODE_SWITCH_OFF_TONE_DURATION 0.4f  // s, duration of the long "Off" confirmation tone
+
 void haptic_feedback_init(HapticFeedback *hf) {
     hf->type_playing = HAPTIC_FEEDBACK_NONE;
     hf->tone_timer = 0;
     hf->is_playing = false;
     hf->can_change_type = true;
+
+    hf->mode_switch_tone_timer = 0;
+    hf->mode_switch_tone_clicks_left = 0;
+    hf->mode_switch_tone_sustained = false;
 }
 
 void haptic_feedback_configure(HapticFeedback *hf, const RefloatConfig *cfg) {
@@ -189,5 +199,43 @@ void haptic_feedback_update(
         }
 
         hf->is_playing = true;
+    }
+}
+
+void haptic_feedback_play_mode_switch(
+    HapticFeedback *hf,
+    MotorControl *mc,
+    const Time *time,
+    uint8_t clicks,
+    bool sustained,
+    float tone_current
+) {
+    if (sustained) {
+        motor_control_play_tone(mc, MODE_SWITCH_OFF_TONE_FREQUENCY, tone_current);
+        hf->mode_switch_tone_sustained = true;
+        hf->mode_switch_tone_clicks_left = 0;
+        timer_refresh(time, &hf->mode_switch_tone_timer);
+    } else {
+        hf->mode_switch_tone_sustained = false;
+        hf->mode_switch_tone_clicks_left = clicks;
+        // Fire the first click on the very next haptic_feedback_mode_switch_update() call.
+        timer_expire(time, &hf->mode_switch_tone_timer, MODE_SWITCH_CLICK_GAP);
+    }
+}
+
+void haptic_feedback_mode_switch_update(HapticFeedback *hf, MotorControl *mc, const Time *time) {
+    if (hf->mode_switch_tone_sustained) {
+        if (timer_older(time, hf->mode_switch_tone_timer, MODE_SWITCH_OFF_TONE_DURATION)) {
+            motor_control_stop_tone(mc);
+            hf->mode_switch_tone_sustained = false;
+        }
+        return;
+    }
+
+    if (hf->mode_switch_tone_clicks_left > 0 &&
+        timer_older(time, hf->mode_switch_tone_timer, MODE_SWITCH_CLICK_GAP)) {
+        motor_control_play_click(mc);
+        hf->mode_switch_tone_clicks_left--;
+        timer_refresh(time, &hf->mode_switch_tone_timer);
     }
 }

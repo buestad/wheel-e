@@ -42,6 +42,13 @@ typedef struct {
     time_t tone_timer;
     bool is_playing;
     bool can_change_type;
+
+    // One-shot confirmation tone (e.g. wheelie mode switch via the wheelie button,
+    // see mode_switch_update() in main.c). Mutually exclusive with the alert tones
+    // above in practice: those only ever play in STATE_RUNNING, this only outside it.
+    time_t mode_switch_tone_timer;
+    uint8_t mode_switch_tone_clicks_left;
+    bool mode_switch_tone_sustained;
 } HapticFeedback;
 
 void haptic_feedback_init(HapticFeedback *hf);
@@ -56,3 +63,23 @@ void haptic_feedback_update(
     const AlertTracker *at,
     const Time *time
 );
+
+/**
+ * Starts a one-shot confirmation tone through the motor: `clicks` short clicks spaced
+ * apart, or (if `sustained`) a single longer tone at `tone_current` intensity. Call
+ * haptic_feedback_mode_switch_update() every tick afterwards to play it out.
+ */
+void haptic_feedback_play_mode_switch(
+    HapticFeedback *hf,
+    MotorControl *mc,
+    const Time *time,
+    uint8_t clicks,
+    bool sustained,
+    float tone_current
+);
+
+/**
+ * Services a tone started by haptic_feedback_play_mode_switch(). Call once per
+ * main-loop tick.
+ */
+void haptic_feedback_mode_switch_update(HapticFeedback *hf, MotorControl *mc, const Time *time);

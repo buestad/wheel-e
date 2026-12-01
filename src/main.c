@@ -73,6 +73,12 @@ HEADER
 #define ANTI_LOOP_RATE_LPF_CUTOFF 3.5f  // Hz, smooths pitch_rate for the D-term
 #define ANTI_LOOP_RATE_LOOKAHEAD 0.05f  // s, how far ahead the pitch rate predicts pitch
 
+// Wheelie mode switch via the wheelie button (WHEELIE_BTN_DOWN/HOLD, stationary only):
+// internal constants, not exposed as config. The confirmation tone itself is played
+// via haptic_feedback_play_mode_switch()/haptic_feedback_mode_switch_update().
+#define MODE_SWITCH_CLICK_WINDOW 0.4f  // s, max gap between clicks in a multi-click burst
+#define MODE_SWITCH_HOLD_TIME 1.0f  // s, press-and-hold duration to switch back to Off
+
 typedef enum {
     BEEP_NONE = 0,
     BEEP_LV = 1,
@@ -814,6 +820,60 @@ static float anti_loop_mult(Data *d) {
     return clampf(mult, -1.0f, 1.0f);
 }
 
+// Switches wheelie_enabled via the wheelie button while stationary: double-click
+// selects Balance, triple-click selects Anti-loop, press-and-hold for
+// MODE_SWITCH_HOLD_TIME switches back to Off (with a confirmation sound each time,
+// via haptic_feedback_play_mode_switch()). Only active with WHEELIE_BTN_DOWN/HOLD
+// (button wired) while nearly stopped and riding normally, so it never competes with
+// the button's normal wheelie entry/exit behavior: HOLD-mode entry already requires
+// d->motor.abs_erpm > 100, and DOWN-mode exit only acts once a wheelie is already in
+// progress (STATE_RUNNING), neither of which can be true here.
+static void mode_switch_update(Data *d) {
+    bool eligible = d->float_conf.wheelie_button_mode != WHEELIE_BTN_NONE &&
+        d->motor.abs_erpm < 100 && d->state.state == STATE_THROTTLE;
+
+    if (!eligible) {
+        d->mode_switch_click_count = 0;
+        d->mode_switch_hold_fired = false;
+        return;
+    }
+
+    if (d->wheelie_btn.pressed && !d->wheelie_btn.prev) {
+        // Rising edge: count this click and (re)start the click/hold timer
+        d->mode_switch_click_count++;
+        d->mode_switch_hold_fired = false;
+        timer_refresh(&d->time, &d->mode_switch_timer);
+    } else if (d->wheelie_btn.pressed && !d->mode_switch_hold_fired &&
+               d->float_conf.wheelie_enabled != WHEELIE_MODE_OFF &&
+               timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_HOLD_TIME)) {
+        // Held long enough: back to Off. Discard the click count so this press's
+        // eventual release can't also be mistaken for finishing a click burst.
+        d->float_conf.wheelie_enabled = WHEELIE_MODE_OFF;
+        d->mode_switch_hold_fired = true;
+        d->mode_switch_click_count = 0;
+        haptic_feedback_play_mode_switch(
+            &d->haptic_feedback, &d->motor_control, &d->time, 0, true,
+            d->float_conf.startup_click_current
+        );
+    } else if (!d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
+               timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_CLICK_WINDOW)) {
+        // Burst finished: act on double/triple clicks, ignore any other count
+        // (tone_current is unused for clicks, which always use mc->click_current).
+        if (d->mode_switch_click_count == 2) {
+            d->float_conf.wheelie_enabled = WHEELIE_MODE_BALANCE;
+            haptic_feedback_play_mode_switch(
+                &d->haptic_feedback, &d->motor_control, &d->time, 2, false, 0.0f
+            );
+        } else if (d->mode_switch_click_count == 3) {
+            d->float_conf.wheelie_enabled = WHEELIE_MODE_ANTI_LOOP;
+            haptic_feedback_play_mode_switch(
+                &d->haptic_feedback, &d->motor_control, &d->time, 3, false, 0.0f
+            );
+        }
+        d->mode_switch_click_count = 0;
+    }
+}
+
 static void imu_ref_callback(float *acc, float *gyro, float *mag, float dt) {
     unused(mag);
     Data *d = (Data *) ARG;
@@ -949,6 +1009,9 @@ static void refloat_thd(void *arg) {
         footpad_sensor_filter_and_map(&d->footpad, &d->float_conf, dt);
 
         io_buttons_update(&d->wheelie_btn, &d->cruise_btn, &d->float_conf);
+
+        mode_switch_update(d);
+        haptic_feedback_mode_switch_update(&d->haptic_feedback, &d->motor_control, &d->time);
 
         // throttle_val is only computed in STATE_THROTTLE; don't leave a stale value elsewhere
         if (d->state.state != STATE_THROTTLE) {

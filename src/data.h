@@ -130,6 +130,13 @@ typedef struct {
     // predicts where the pitch is heading, see anti_loop_mult() in main.c.
     EMA anti_loop_rate;
 
+    // Wheelie mode switch via the wheelie button (stationary only), see
+    // mode_switch_update() in main.c. The confirmation sound's own state lives in
+    // d->haptic_feedback (haptic_feedback_play_mode_switch()).
+    time_t mode_switch_timer;
+    uint8_t mode_switch_click_count;
+    bool mode_switch_hold_fired;
+
     // Cruise control
     IoButton cruise_btn;
     float cruise_target_speed;
