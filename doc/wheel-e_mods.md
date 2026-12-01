@@ -161,7 +161,7 @@ The current realtime-data protocol sends the internal state in bits 26-24 of `st
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `wheelie_enabled` | `bool` | true | Master on/off switch for wheelie mode. When false, entry (button or pitch-triggered) is blocked and an in-progress wheelie exits immediately back to `STATE_THROTTLE` |
+| `wheelie_enabled` | `WheelieMode` | Balance | Off: wheelie mode fully disabled, entry is blocked and an in-progress wheelie exits immediately back to `STATE_THROTTLE`. Balance: the classic wheelie assist (as above). Anti-loop: stays in `STATE_THROTTLE` at all times and fades/reverses throttle current as pitch nears `wheelie_target_pitch`, see **Anti-loop mode** below |
 | `wheelie_target_pitch` | `float` | 25° | Pitch angle the balance loop holds in wheelie mode |
 | `wheelie_entry_rate` | `float` | 0 °/s | Rate to ramp setpoint up to target on entry; 0 = instant; values 1–19 are clamped to 20 °/s minimum |
 | `wheelie_entry_rate_factor` | `float` | 0 °/s per km/h | Speed-dependent adjustment: effective entry rate = `wheelie_entry_rate + abs(speed_kmh) × factor`; clamped to 0 |
@@ -226,6 +226,7 @@ The current realtime-data protocol sends the internal state in bits 26-24 of `st
 - Added `float cruise_target_speed` — speed (km/h) captured when cruise was activated
 - Added `float cruise_pid_i` — running integral accumulator for cruise PI controller (amps)
 - Added `float wheelie_throttle_offset` — the runtime offset currently added to the wheelie setpoint by throttle twist (`wheelie_throttle_angle * adc1_mapped`); 0 when not wheelieing or when the throttle isn't twisted, exposed to the UI via realtime data
+- Added `EMA anti_loop_rate` — low-pass filtered `d->imu.pitch_rate`, used as the predictive D-term in `anti_loop_mult()` (anti-loop throttle mode)
 
 ### `src/rt_data.h`
 - Added `S(throttle_val)` to the `RT_DATA_ITEMS` macro — sends `d->throttle_val` as a realtime data item to the UI
@@ -419,6 +420,24 @@ case STATE_THROTTLE: {
 **Brake priority:** ADC2 (brake) has absolute priority over ADC1 (throttle). Any non-zero brake input produces a negative `throttle_val`, which maps to regen current. Throttle only contributes when the brake mapped value is exactly zero.
 
 **Current deadband:** Both throttle and brake current commands below `throttle_current_deadband` (default 1A) are suppressed to zero. This prevents residual ADC voltage on an unused input from producing a small but nonzero current command that would keep the motor energized.
+
+#### Anti-loop mode (`WHEELIE_MODE_ANTI_LOOP`)
+
+`wheelie_enabled` was changed from a `bool` to the `WheelieMode` enum (`WHEELIE_MODE_OFF` / `WHEELIE_MODE_BALANCE` / `WHEELIE_MODE_ANTI_LOOP`). `WHEELIE_MODE_BALANCE` is the original wheelie assist described above (entry calls `engage()` into `STATE_RUNNING`). `WHEELIE_MODE_ANTI_LOOP` never engages the balance loop; instead, entirely within `STATE_THROTTLE`, it multiplies the throttle-derived current by `anti_loop_mult()` so a rider can't accelerate the bike into looping over backward:
+
+```c
+} else if (d->throttle_val > 0) {
+    current = d->throttle_val * d->motor.current_max;
+    // ... soft speed limit fade ...
+    if (d->float_conf.wheelie_enabled == WHEELIE_MODE_ANTI_LOOP) {
+        current *= anti_loop_mult(d);
+    }
+}
+```
+
+`anti_loop_mult()` reuses existing config (no new parameters beyond the `wheelie_enabled` mode itself): `wheelie_target_pitch` is the center of the band, and `startup_pitch_tolerance` (the same tolerance already used for wheelie auto-entry) is the up/down offset from it. The returned multiplier is 1.0 below `wheelie_target_pitch - startup_pitch_tolerance`, fades linearly to 0 at `wheelie_target_pitch + startup_pitch_tolerance`, and keeps fading to -1.0 (full reverse current) at `wheelie_target_pitch + 3 * startup_pitch_tolerance`. A negative multiplier turns `current` negative, which the existing deadband check below routes to `motor_control_request_brake_current()` automatically — no separate reverse-current path was needed.
+
+The pitch value fed into this curve is `d->imu.balance_pitch` shifted ahead by a low-pass-filtered `d->imu.pitch_rate` (`d->anti_loop_rate`, configured at `ANTI_LOOP_RATE_LPF_CUTOFF` and applied with a fixed `ANTI_LOOP_RATE_LOOKAHEAD` lookahead, both internal constants in `main.c`), so a fast pitch-up rotation starts the fade earlier than a slow approach to the same angle — the same predictive-damping role the pitch-rate term plays in stand-alone wheelie-assist controllers.
 
 #### New `STATE_CRUISE` case
 

@@ -7884,81 +7884,144 @@ Item {
                     Item {
                         id: wheelieAngleControl
                         width: parent.width
-                        height: wheelieSwitchColumn.height + 0.2 * unit
+                        height: wheelieModeButtons.height + 0.15 * unit + wheelieAngleColumn.height
                         readonly property real wheelieLabelHeight: 0.5 * unit
+                        property int wheelieMode: packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_enabled") : 0
 
+                        function applyWheelieMode(mode) {
+                            if (!packageConfig.checkConfig()) return;
+
+                            packageConfig.pkgConfig.updateParamEnum("wheelie_enabled", mode);
+                            packageConfig.writeConfig();
+                        }
+
+                        // Balance / Anti-loop toggle buttons, styled like the tune buttons:
+                        // blue (lightAccent) + glow when selected, dark gray (disabledText)
+                        // for the other mode while one is selected, light gray (lightText)
+                        // for both while off (neither selected). Clicking the already
+                        // selected button turns wheelie mode off.
                         Row {
+                            id: wheelieModeButtons
                             anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.top: parent.top
                             width: parent.width - 2 * unit
+                            height: 0.8 * unit
                             spacing: 0.25 * unit
 
-                            Column {
-                                id: wheelieSwitchColumn
+                            Repeater {
+                                model: [
+                                    {label: "Balance", mode: 1},
+                                    {label: "Anti-loop", mode: 2}
+                                ]
 
-                                LText {
-                                    text: "Enable wheelie"
-                                    height: wheelieAngleControl.wheelieLabelHeight
-                                    verticalAlignment: Text.AlignVCenter
-                                    opacity: wheelieEnabledSwitch.checked ? 1.0 : 0.5
-                                }
+                                Button {
+                                    id: wheelieModeButton
+                                    width: (parent.width - parent.spacing) / 2
+                                    height: parent.height
 
-                                Switch {
-                                    id: wheelieEnabledSwitch
-                                    checked: packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_enabled") : true
+                                    readonly property bool selected: wheelieAngleControl.wheelieMode === modelData.mode
+                                    readonly property bool inhibited: wheelieAngleControl.wheelieMode !== 0 && !selected
+                                    readonly property string stateColor: selected
+                                        ? Utility.getAppHexColor("lightAccent")
+                                        : inhibited
+                                            ? Utility.getAppHexColor("disabledText")
+                                            : Utility.getAppHexColor("lightText")
 
-                                    onToggled: {
-                                        if (!packageConfig.checkConfig()) return;
+                                    padding: 0
+                                    leftInset: 0
+                                    rightInset: 0
+                                    topInset: 0
+                                    bottomInset: 0
 
-                                        packageConfig.pkgConfig.updateParamBool("wheelie_enabled", checked);
-                                        packageConfig.writeConfig();
+                                    onClicked: wheelieAngleControl.applyWheelieMode(selected ? 0 : modelData.mode)
+
+                                    contentItem: Text {
+                                        anchors.centerIn: parent
+                                        color: wheelieModeButton.stateColor
+                                        font.pixelSize: 0.4 * unit
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: modelData.label
                                     }
-                                }
-                            }
 
-                            Column {
-                                width: parent.width - wheelieSwitchColumn.width - parent.spacing
+                                    background: Rectangle {
+                                        id: wheelieModeButtonBg
+                                        border.color: wheelieModeButton.stateColor
+                                        border.width: 2
+                                        radius: 3
+                                        color: Utility.getAppHexColor("normalBackground")
 
-                                LText {
-                                    text: "Wheelie angle"
-                                    height: wheelieAngleControl.wheelieLabelHeight
-                                    verticalAlignment: Text.AlignVCenter
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    opacity: wheelieEnabledSwitch.checked ? 1.0 : 0.5
-                                }
+                                        states: [
+                                            State {
+                                                name: "change"
+                                                when: wheelieModeButton.pressed
+                                                PropertyChanges {target: wheelieModeButtonBg; color: Utility.getAppHexColor("lightestBackground");}
+                                            }
+                                        ]
 
-                                Row {
-                                    width: parent.width
-                                    height: wheelieEnabledSwitch.height
-                                    spacing: 0.25 * unit
-
-                                    TapSlider {
-                                        id: wheelieAngleSlider
-                                        width: parent.width - wheelieAngleValue.width - parent.spacing
-                                        height: 0.6 * unit
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        from: 18
-                                        to: 45
-                                        stepSize: 0.5
-                                        sliderEnabled: wheelieEnabledSwitch.checked
-                                        value: packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_target_pitch") : 25
-
-                                        onMoved: {
-                                            if (!packageConfig.checkConfig() || !wheelieEnabledSwitch.checked) return;
-
-                                            packageConfig.pkgConfig.updateParamDouble("wheelie_target_pitch", value);
-                                            wheelieAngleWriteTimer.restart();
+                                        transitions: Transition {
+                                            ColorAnimation {property: "color"; duration: 200; easing.type: Easing.InOutCirc;}
                                         }
                                     }
 
-                                    LText {
-                                        id: wheelieAngleValue
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        font.pixelSize: fontSizeBig
-                                        text: wheelieAngleSlider.value.toFixed(1) + "°"
-                                        opacity: wheelieEnabledSwitch.checked ? 1.0 : 0.5
+                                    Glow {
+                                        anchors.fill: wheelieModeButtonBg
+                                        radius: Math.round(0.2 * unit)
+                                        samples: radius * 2 + 1
+                                        opacity: 0.3
+                                        color: Utility.getAppHexColor("lightAccent")
+                                        visible: wheelieModeButton.selected
+                                        source: wheelieModeButtonBg
                                     }
+                                }
+                            }
+                        }
+
+                        Column {
+                            id: wheelieAngleColumn
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: wheelieModeButtons.bottom
+                            anchors.topMargin: 0.15 * unit
+                            width: parent.width - 2 * unit
+
+                            LText {
+                                text: "Wheelie angle"
+                                height: wheelieAngleControl.wheelieLabelHeight
+                                verticalAlignment: Text.AlignVCenter
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                opacity: wheelieAngleControl.wheelieMode !== 0 ? 1.0 : 0.5
+                            }
+
+                            Row {
+                                width: parent.width
+                                height: wheelieModeButtons.height
+                                spacing: 0.25 * unit
+
+                                TapSlider {
+                                    id: wheelieAngleSlider
+                                    width: parent.width - wheelieAngleValue.width - parent.spacing
+                                    height: 0.6 * unit
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    from: 18
+                                    to: 45
+                                    stepSize: 0.5
+                                    sliderEnabled: wheelieAngleControl.wheelieMode !== 0
+                                    value: packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_target_pitch") : 25
+
+                                    onMoved: {
+                                        if (!packageConfig.checkConfig() || wheelieAngleControl.wheelieMode === 0) return;
+
+                                        packageConfig.pkgConfig.updateParamDouble("wheelie_target_pitch", value);
+                                        wheelieAngleWriteTimer.restart();
+                                    }
+                                }
+
+                                LText {
+                                    id: wheelieAngleValue
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    font.pixelSize: fontSizeBig
+                                    text: wheelieAngleSlider.value.toFixed(1) + "°"
+                                    opacity: wheelieAngleControl.wheelieMode !== 0 ? 1.0 : 0.5
                                 }
                             }
                         }
@@ -7966,7 +8029,7 @@ Item {
                         function reloadFromConfig() {
                             if (!packageConfig.checkConfig()) return;
 
-                            wheelieEnabledSwitch.checked = packageConfig.getParamValue("wheelie_enabled");
+                            wheelieAngleControl.wheelieMode = packageConfig.getParamValue("wheelie_enabled");
                             wheelieAngleSlider.value = packageConfig.getParamValue("wheelie_target_pitch");
                         }
 

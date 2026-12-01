@@ -67,6 +67,12 @@ HEADER
 #define WHEELIE_LEAD_TOLERANCE_MULT 2.0f
 #define WHEELIE_LEAD_MAX_FRACTION 0.4f
 
+// Anti-loop (WHEELIE_MODE_ANTI_LOOP) pitch-rate D-term tuning: internal constants,
+// not exposed as config, analogous to the predictive damping in stand-alone
+// wheelie-assist controllers.
+#define ANTI_LOOP_RATE_LPF_CUTOFF 3.5f  // Hz, smooths pitch_rate for the D-term
+#define ANTI_LOOP_RATE_LOOKAHEAD 0.05f  // s, how far ahead the pitch rate predicts pitch
+
 typedef enum {
     BEEP_NONE = 0,
     BEEP_LV = 1,
@@ -170,6 +176,8 @@ static void main_freq_update_reconfigure(float frequency) {
     remote_configure(&d->remote, &d->float_conf, frequency);
 
     reverse_stop_configure(&d->reverse_stop, frequency);
+
+    ema_configure(&d->anti_loop_rate, ANTI_LOOP_RATE_LPF_CUTOFF, frequency);
 }
 
 // Reconfigures all components dependent on the IMU loop frequency.
@@ -272,6 +280,7 @@ static void reset_runtime_vars(Data *d) {
     d->wheelie_throttle_locked = true;
     d->cruise_pid_i = 0;
     ema_reset(&d->balance_current, 0.0f);
+    ema_reset(&d->anti_loop_rate, 0.0f);
 
     // Set values for startup
     d->setpoint = d->imu.balance_pitch;
@@ -770,6 +779,41 @@ static void pid_control(Data *d, float dt) {
     motor_control_request_current(&d->motor_control, d->balance_current.value);
 }
 
+// Anti-loop throttle multiplier (WHEELIE_MODE_ANTI_LOOP, STATE_THROTTLE only): uses
+// wheelie_target_pitch as the center of the band and startup_pitch_tolerance (the same
+// tolerance already used for wheelie auto-entry) as the up/down offset, so no extra
+// parameters are needed. Throttle current is full (1.0) below
+// (center - startup_pitch_tolerance), fades linearly to 0 at
+// (center + startup_pitch_tolerance), and keeps fading to -1 (full reverse current) at
+// (center + 3 * startup_pitch_tolerance), so the board is pushed back down if the rider
+// doesn't let off in time. The pitch used is shifted ahead by a filtered pitch-rate
+// D-term, so a fast rotation starts the fade earlier than a slow approach would.
+static float anti_loop_mult(Data *d) {
+    ema_update(&d->anti_loop_rate, d->imu.pitch_rate);
+
+    float center = d->float_conf.wheelie_target_pitch;
+    float tolerance = fmaxf(d->float_conf.startup_pitch_tolerance, 0.1f);
+
+    float fade_start = center - tolerance;
+    float fade_zero = center + tolerance;
+    float fade_reverse = center + 3.0f * tolerance;
+
+    float pitch = d->imu.balance_pitch + d->anti_loop_rate.value * ANTI_LOOP_RATE_LOOKAHEAD;
+
+    float mult;
+    if (pitch <= fade_start) {
+        mult = 1.0f;
+    } else if (pitch <= fade_zero) {
+        mult = 1.0f - (pitch - fade_start) / (fade_zero - fade_start);
+    } else if (pitch <= fade_reverse) {
+        mult = -(pitch - fade_zero) / (fade_reverse - fade_zero);
+    } else {
+        mult = -1.0f;
+    }
+
+    return clampf(mult, -1.0f, 1.0f);
+}
+
 static void imu_ref_callback(float *acc, float *gyro, float *mag, float dt) {
     unused(mag);
     Data *d = (Data *) ARG;
@@ -970,10 +1014,10 @@ static void refloat_thd(void *arg) {
 
             d->enable_upside_down = true;
 
-            // If wheelie mode gets disabled while a wheelie is already in progress,
-            // bail out immediately instead of waiting for a brake/button exit that
-            // may never come.
-            if (!d->float_conf.wheelie_enabled) {
+            // If Balance mode gets switched away from while a wheelie is already in
+            // progress, bail out immediately instead of waiting for a brake/button
+            // exit that may never come.
+            if (d->float_conf.wheelie_enabled != WHEELIE_MODE_BALANCE) {
                 state_throttle(&d->state);
                 d->throttle_current = d->balance_current.value;
                 d->wheelie_entry_armed = false;
@@ -1321,6 +1365,13 @@ static void refloat_thd(void *arg) {
                     float fade = fmaxf(d->float_conf.throttle_speed_fade, 0.1f);
                     current *= clampf((limit - fabsf(d->motor.speed)) / fade, 0.0f, 1.0f);
                 }
+
+                // Anti-loop: fade (and past the fade band, reverse) the throttle current
+                // as pitch approaches the wheelie angle, so the board can't be
+                // accelerated into looping over backward. See anti_loop_mult().
+                if (d->float_conf.wheelie_enabled == WHEELIE_MODE_ANTI_LOOP) {
+                    current *= anti_loop_mult(d);
+                }
             }
 
             // set current request. Ignore current below deadband
@@ -1353,8 +1404,9 @@ static void refloat_thd(void *arg) {
             // regardless of current pitch. None and Down use pitch-based auto-entry.
             // Brake active always blocks entry. Requiring the wheel to already be rolling
             // prevents an accidental button press while stationary from engaging a wheelie.
-            if (d->float_conf.wheelie_enabled && d->footpad.adc2_mapped == 0.0f &&
-                d->wheelie_entry_armed && d->float_conf.wheelie_button_mode == WHEELIE_BTN_HOLD &&
+            if (d->float_conf.wheelie_enabled == WHEELIE_MODE_BALANCE &&
+                d->footpad.adc2_mapped == 0.0f && d->wheelie_entry_armed &&
+                d->float_conf.wheelie_button_mode == WHEELIE_BTN_HOLD &&
                 d->wheelie_btn.pressed && !d->wheelie_btn.prev && d->motor.abs_erpm > 100) {
                 engage(d);
                 d->setpoint_target = d->float_conf.wheelie_target_pitch;
@@ -1362,8 +1414,8 @@ static void refloat_thd(void *arg) {
                 // Always ramp (rate 0 is treated as an uncapped/instant rate below), so the
                 // pitch-lead clamp in STATE_RUNNING applies uniformly regardless of rate.
                 d->wheelie_entering = true;
-            } else if (d->float_conf.wheelie_enabled && d->footpad.adc2_mapped == 0.0f &&
-                       d->wheelie_entry_armed &&
+            } else if (d->float_conf.wheelie_enabled == WHEELIE_MODE_BALANCE &&
+                       d->footpad.adc2_mapped == 0.0f && d->wheelie_entry_armed &&
                        (d->float_conf.wheelie_button_mode == WHEELIE_BTN_NONE ||
                         d->float_conf.wheelie_button_mode == WHEELIE_BTN_DOWN) &&
                        d->imu.balance_pitch >= (d->float_conf.wheelie_target_pitch -
@@ -1642,6 +1694,7 @@ static void data_init(Data *d) {
     );
 
     ema_init(&d->balance_current);
+    ema_init(&d->anti_loop_rate);
 
     d->odometer = VESC_IF->mc_get_odometer();
 

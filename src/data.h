@@ -126,6 +126,9 @@ typedef struct {
     bool wheelie_throttle_locked;
     float wheelie_exit_step_size;
     IoButton wheelie_btn;
+    // Anti-loop (WHEELIE_MODE_ANTI_LOOP): filtered pitch rate used as the D-term that
+    // predicts where the pitch is heading, see anti_loop_mult() in main.c.
+    EMA anti_loop_rate;
 
     // Cruise control
     IoButton cruise_btn;
