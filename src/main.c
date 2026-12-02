@@ -853,21 +853,22 @@ static void mode_switch_update(Data *d) {
         d->mode_switch_click_count = 0;
         haptic_feedback_play_mode_switch(
             &d->haptic_feedback, &d->motor_control, &d->time, 0, true,
-            d->float_conf.startup_click_current
+            d->float_conf.haptic.vibrate.strength
         );
     } else if (!d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
                timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_CLICK_WINDOW)) {
         // Burst finished: act on double/triple clicks, ignore any other count
-        // (tone_current is unused for clicks, which always use mc->click_current).
         if (d->mode_switch_click_count == 2) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_BALANCE;
             haptic_feedback_play_mode_switch(
-                &d->haptic_feedback, &d->motor_control, &d->time, 2, false, 0.0f
+                &d->haptic_feedback, &d->motor_control, &d->time, 2, false,
+                d->float_conf.haptic.vibrate.strength
             );
         } else if (d->mode_switch_click_count == 3) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_ANTI_LOOP;
             haptic_feedback_play_mode_switch(
-                &d->haptic_feedback, &d->motor_control, &d->time, 3, false, 0.0f
+                &d->haptic_feedback, &d->motor_control, &d->time, 3, false,
+                d->float_conf.haptic.vibrate.strength
             );
         }
         d->mode_switch_click_count = 0;
@@ -2983,6 +2984,7 @@ static void on_command_received(unsigned char *buffer, unsigned int len) {
     }
     case COMMAND_CFG_RESTORE: {
         read_cfg_from_eeprom(d);
+        configure(d);
         return;
     }
     case COMMAND_TUNE_DEFAULTS: {

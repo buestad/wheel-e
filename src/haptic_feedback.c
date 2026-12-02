@@ -27,9 +27,16 @@
 
 // Mode-switch confirmation tone (haptic_feedback_play_mode_switch()): internal
 // constants, not exposed as config.
+#define MODE_SWITCH_TONE_FREQUENCY 350  // Hz, confirmation click/tone frequency
+#define MODE_SWITCH_CLICK_DURATION 0.06f  // s, how long each click in a 2/3-click burst plays
 #define MODE_SWITCH_CLICK_GAP 0.15f  // s, gap between confirmation clicks
 #define MODE_SWITCH_OFF_TONE_FREQUENCY 220  // Hz, single long "Off" confirmation tone
 #define MODE_SWITCH_OFF_TONE_DURATION 0.4f  // s, duration of the long "Off" confirmation tone
+// Guaranteed-audible floor for the confirmation tone/clicks: haptic.vibrate.strength
+// (the value this reuses so a louder rider preference carries through) defaults to
+// 0A ("disables the vibrating... haptic alerts"), which would otherwise make the
+// confirmation silent.
+#define MODE_SWITCH_TONE_INTENSITY_MIN 6.0f  // A
 
 void haptic_feedback_init(HapticFeedback *hf) {
     hf->type_playing = HAPTIC_FEEDBACK_NONE;
@@ -40,6 +47,8 @@ void haptic_feedback_init(HapticFeedback *hf) {
     hf->mode_switch_tone_timer = 0;
     hf->mode_switch_tone_clicks_left = 0;
     hf->mode_switch_tone_sustained = false;
+    hf->mode_switch_tone_on = false;
+    hf->mode_switch_tone_intensity = 0.0f;
 }
 
 void haptic_feedback_configure(HapticFeedback *hf, const RefloatConfig *cfg) {
@@ -210,14 +219,19 @@ void haptic_feedback_play_mode_switch(
     bool sustained,
     float tone_current
 ) {
+    float intensity = fmaxf(tone_current, MODE_SWITCH_TONE_INTENSITY_MIN);
+
     if (sustained) {
-        motor_control_play_tone(mc, MODE_SWITCH_OFF_TONE_FREQUENCY, tone_current);
+        motor_control_play_tone(mc, MODE_SWITCH_OFF_TONE_FREQUENCY, intensity);
         hf->mode_switch_tone_sustained = true;
         hf->mode_switch_tone_clicks_left = 0;
+        hf->mode_switch_tone_on = true;
         timer_refresh(time, &hf->mode_switch_tone_timer);
     } else {
         hf->mode_switch_tone_sustained = false;
+        hf->mode_switch_tone_intensity = intensity;
         hf->mode_switch_tone_clicks_left = clicks;
+        hf->mode_switch_tone_on = false;
         // Fire the first click on the very next haptic_feedback_mode_switch_update() call.
         timer_expire(time, &hf->mode_switch_tone_timer, MODE_SWITCH_CLICK_GAP);
     }
@@ -232,10 +246,20 @@ void haptic_feedback_mode_switch_update(HapticFeedback *hf, MotorControl *mc, co
         return;
     }
 
-    if (hf->mode_switch_tone_clicks_left > 0 &&
-        timer_older(time, hf->mode_switch_tone_timer, MODE_SWITCH_CLICK_GAP)) {
-        motor_control_play_click(mc);
-        hf->mode_switch_tone_clicks_left--;
+    if (hf->mode_switch_tone_clicks_left == 0) {
+        return;
+    }
+
+    if (hf->mode_switch_tone_on) {
+        if (timer_older(time, hf->mode_switch_tone_timer, MODE_SWITCH_CLICK_DURATION)) {
+            motor_control_stop_tone(mc);
+            hf->mode_switch_tone_on = false;
+            hf->mode_switch_tone_clicks_left--;
+            timer_refresh(time, &hf->mode_switch_tone_timer);
+        }
+    } else if (timer_older(time, hf->mode_switch_tone_timer, MODE_SWITCH_CLICK_GAP)) {
+        motor_control_play_tone(mc, MODE_SWITCH_TONE_FREQUENCY, hf->mode_switch_tone_intensity);
+        hf->mode_switch_tone_on = true;
         timer_refresh(time, &hf->mode_switch_tone_timer);
     }
 }

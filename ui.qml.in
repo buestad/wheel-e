@@ -7371,7 +7371,7 @@ Item {
 
                         states: State {
                             name: "running";
-                            when: wheelieMode || antiLoopHit
+                            when: pitch.wheelieMode || pitch.antiLoopHit
                             PropertyChanges {target: pitch; runtimeOpacity: 1;}
                         }
 
@@ -7411,7 +7411,7 @@ Item {
                         onBalancePitchValueChanged: pitchCanvas.requestPaint()
                         onSetpointValueChanged: pitchCanvas.requestPaint()
                         onAntiLoopMultValueChanged: pitchCanvas.requestPaint()
-                        onRuntimeOpacityChanged: pitchCanvas.requestPaint()
+                        onWheelieModeChanged: pitchCanvas.requestPaint()
 
                         Canvas {
                             id: pitchCanvas
@@ -7502,15 +7502,13 @@ Item {
                             onPaint: {
                                 var context = getContext("2d");
                                 context.reset()
-                                if (parent.runtimeOpacity > 0) {
+                                if (parent.wheelieMode || parent.antiLoopHit) {
                                     // While wheelieing, show the ramped setpoint; while just
                                     // Anti-loop is hitting (no active setpoint to ramp toward),
                                     // show the configured Wheelie Target Pitch instead.
                                     var orangeAngle = parent.wheelieMode ? parent.setpointValue
                                         : (packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_target_pitch") : 0);
-                                    context.globalAlpha = parent.runtimeOpacity;
                                     paintPath(context, [pitchSetpointGroundPath], orangeAngle, 73.95, 28.37, "orange");
-                                    context.globalAlpha = 1.0;
                                 }
                                 paintPath(context, [pitchBikeFramePath, pitchBikeForkPath, pitchBikeSeatPath, pitchBikeWheel1Path, pitchBikeWheel2Path], parent.balancePitchValue, 73.95, 28.37, "lightAccent");
                                 paintPath(context, [pitchBikeFramePath, pitchBikeForkPath, pitchBikeSeatPath, pitchBikeWheel1Path, pitchBikeWheel2Path], parent.pitchValue, 73.95, 28.37, "lightText");
@@ -7915,7 +7913,13 @@ Item {
                         width: parent.width
                         height: wheelieModeButtons.height + 0.15 * unit + wheelieAngleColumn.height
                         readonly property real wheelieLabelHeight: 0.5 * unit
-                        property int wheelieMode: packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_enabled") : 0
+                        // Prefer the live realtime value (always sent, reflects button-driven
+                        // mode switches on the bike immediately) and fall back to the cached
+                        // config value only before the first realtime packet arrives.
+                        property real wheelieModeRt: state.rtData["wheelie_enabled"]
+                        property int wheelieMode: isNaN(wheelieModeRt)
+                            ? (packageConfig.checkConfig() ? packageConfig.getParamValue("wheelie_enabled") : 0)
+                            : Math.round(wheelieModeRt)
 
                         function applyWheelieMode(mode) {
                             if (!packageConfig.checkConfig()) return;
@@ -8058,7 +8062,6 @@ Item {
                         function reloadFromConfig() {
                             if (!packageConfig.checkConfig()) return;
 
-                            wheelieAngleControl.wheelieMode = packageConfig.getParamValue("wheelie_enabled");
                             wheelieAngleSlider.value = packageConfig.getParamValue("wheelie_target_pitch");
                         }
 
