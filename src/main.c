@@ -843,7 +843,8 @@ static void mode_switch_update(Data *d) {
         d->mode_switch_click_count++;
         d->mode_switch_hold_fired = false;
         timer_refresh(&d->time, &d->mode_switch_timer);
-    } else if (d->wheelie_btn.pressed && !d->mode_switch_hold_fired &&
+    } else if (d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
+               !d->mode_switch_hold_fired &&
                d->float_conf.wheelie_enabled != WHEELIE_MODE_OFF &&
                timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_HOLD_TIME)) {
         // Held long enough: back to Off. Discard the click count so this press's
