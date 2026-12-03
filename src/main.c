@@ -1495,9 +1495,10 @@ static void refloat_thd(void *arg) {
                 d->balance_current.value = d->throttle_current;
             }
 
-            // Cruise control entry: rising edge of cruise button, only while rolling
+            // Cruise control entry: rising edge of cruise button, only while rolling and not
+            // while Anti-loop is fading/reversing the throttle
             if (d->float_conf.cruise_enabled && d->cruise_btn.pressed && !d->cruise_btn.prev &&
-                d->motor.abs_erpm > 100) {
+                d->motor.abs_erpm > 100 && d->anti_loop_mult_value == 1.0f) {
                 d->cruise_target_speed = d->motor.speed;
                 float limit = d->float_conf.throttle_speed_limit;
                 if (limit > 0.0f) {
