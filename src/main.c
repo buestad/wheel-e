@@ -844,8 +844,7 @@ static void mode_switch_update(Data *d) {
         d->mode_switch_hold_fired = false;
         timer_refresh(&d->time, &d->mode_switch_timer);
     } else if (d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
-               !d->mode_switch_hold_fired &&
-               d->float_conf.wheelie_enabled != WHEELIE_MODE_OFF &&
+               !d->mode_switch_hold_fired && d->float_conf.wheelie_enabled != WHEELIE_MODE_OFF &&
                timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_HOLD_TIME)) {
         // Held long enough: back to Off. Discard the click count so this press's
         // eventual release can't also be mistaken for finishing a click burst.
@@ -853,7 +852,11 @@ static void mode_switch_update(Data *d) {
         d->mode_switch_hold_fired = true;
         d->mode_switch_click_count = 0;
         haptic_feedback_play_mode_switch(
-            &d->haptic_feedback, &d->motor_control, &d->time, 0, true,
+            &d->haptic_feedback,
+            &d->motor_control,
+            &d->time,
+            0,
+            true,
             d->float_conf.haptic.vibrate.strength
         );
     } else if (!d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
@@ -862,13 +865,21 @@ static void mode_switch_update(Data *d) {
         if (d->mode_switch_click_count == 2) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_BALANCE;
             haptic_feedback_play_mode_switch(
-                &d->haptic_feedback, &d->motor_control, &d->time, 2, false,
+                &d->haptic_feedback,
+                &d->motor_control,
+                &d->time,
+                2,
+                false,
                 d->float_conf.haptic.vibrate.strength
             );
         } else if (d->mode_switch_click_count == 3) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_ANTI_LOOP;
             haptic_feedback_play_mode_switch(
-                &d->haptic_feedback, &d->motor_control, &d->time, 3, false,
+                &d->haptic_feedback,
+                &d->motor_control,
+                &d->time,
+                3,
+                false,
                 d->float_conf.haptic.vibrate.strength
             );
         }
@@ -1449,8 +1460,8 @@ static void refloat_thd(void *arg) {
             // brake current (throttle_brake_percent of the max brake current). The brake
             // lever keeps priority.
             if (!brake_active && d->anti_loop_mult_value < 0.0f) {
-                current = d->anti_loop_mult_value * (d->float_conf.throttle_brake_percent / 100.0f) *
-                    fabsf(d->motor.current_min);
+                current = d->anti_loop_mult_value *
+                    (d->float_conf.throttle_brake_percent / 100.0f) * fabsf(d->motor.current_min);
             }
 
             // set current request. Ignore current below deadband
@@ -1485,8 +1496,8 @@ static void refloat_thd(void *arg) {
             // prevents an accidental button press while stationary from engaging a wheelie.
             if (d->float_conf.wheelie_enabled == WHEELIE_MODE_BALANCE &&
                 d->footpad.adc2_mapped == 0.0f && d->wheelie_entry_armed &&
-                d->float_conf.wheelie_button_mode == WHEELIE_BTN_HOLD &&
-                d->wheelie_btn.pressed && !d->wheelie_btn.prev && d->motor.abs_erpm > 100) {
+                d->float_conf.wheelie_button_mode == WHEELIE_BTN_HOLD && d->wheelie_btn.pressed &&
+                !d->wheelie_btn.prev && d->motor.abs_erpm > 100) {
                 engage(d);
                 d->setpoint_target = d->float_conf.wheelie_target_pitch;
                 d->balance_current.value = d->throttle_current;
