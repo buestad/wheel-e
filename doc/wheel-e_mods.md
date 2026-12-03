@@ -84,10 +84,11 @@ _Note: The upper two modes are similar to Antic behaviour and the latter is simi
 - Footpad thresholds should be set to 0 in config to bypass all footpad logic
 
 ### 4. Cruise control
-- Press the cruise button (connected to **RX pin**, active low, same wiring as the wheelie button) to enter cruise at the current speed
+- Briefly press the cruise button (toggles on release; connected to **RX pin**, active low, same wiring as the wheelie button) to enter cruise at the current speed
 - Entry requires `abs_erpm > 100`, so a press while stationary is ignored
 - A PI speed controller maintains that speed by adjusting motor current
-- Press the cruise button again, or touch the brake (any ADC2 input), to exit cruise and return to normal throttle
+- Briefly press the cruise button again, or touch the brake (any ADC2 input), to exit cruise and return to normal throttle
+- Holding the cruise button for 1 s plays an audible horn tone (`haptic.notification.frequency`, `haptic.horn_strength` V; 0 = off) until release, without toggling cruise
 - Cruise is only available from `STATE_THROTTLE` — it is impossible to enter cruise while in wheelie mode
 - The feature must be enabled via `cruise_enabled`; the RX pin is not configured when disabled
 
@@ -170,8 +171,11 @@ The current realtime-data protocol sends the internal state in bits 26-24 of `st
 | `wheelie_button_mode` | `WheelieButtonMode` | None | How the button on TX/SCL interacts with wheelie entry/exit |
 | `wheelie_throttle_angle` | `float` | 0° | Max angle added to `wheelie_target_pitch` at full throttle (`adc1_mapped`), scaled linearly; 0 = disabled; can be negative |
 | `cruise_enabled` | `bool` | false | Enables cruise control and configures RX pin as pull-up input |
-| `cruise_kp` | `float` | 2.0 A/(km/h) | Proportional gain for cruise PI controller |
-| `cruise_ki` | `float` | 0.5 A/(km/h·s) | Integral gain for cruise PI controller |
+| `cruise_kp` | `float` | 20.0 A/(km/h) | Proportional gain for cruise PI controller |
+| `cruise_ki` | `float` | 5.0 A/(km/h·s) | Integral gain for cruise PI controller |
+| `haptic.horn_strength` | `float` | 3 V | Audible (`foc_play_tone`) horn strength sounded while the cruise button is held ≥1 s, at `haptic.notification.frequency`; 0 = disabled. A short press toggles cruise on release |
+| `haptic.notification.frequency` | `uint16` | 400 Hz | Audible frequency of the mode-switch confirmation tone and the horn |
+| `haptic.notification.strength` | `float` | 3 V | Audible strength of the mode-switch confirmation tone; 0 = silent |
 | `throttle_current_deadband` | `float` | 1.0A | Current commands below this are suppressed to zero |
 | `throttle_brake_percent` | `float` | 50 % | Max brake force from ADC2 lever as % of motor config brake current limit |
 | `throttle_brake_ramp_time` | `float` | 0.2 s | Time to ramp ADC2 from 0 to full when lever is pressed; 0 = instant |
@@ -190,7 +194,7 @@ The current realtime-data protocol sends the internal state in bits 26-24 of `st
 | `can_forward_id` | `uint8_t` | 0 | CAN ID of the slave VESC to forward motor commands to; 0 = disabled |
 
 ### `src/conf/conf_default.h`
-- Added `CFG_DFLT_CRUISE_ENABLED` (0), `CFG_DFLT_CRUISE_KP` (2.0), `CFG_DFLT_CRUISE_KI` (0.5)
+- Added `CFG_DFLT_CRUISE_ENABLED` (0), `CFG_DFLT_CRUISE_KP` (20.0), `CFG_DFLT_CRUISE_KI` (5.0)
 
 ### `src/conf/confparser.c`
 - Serialization, deserialization, and defaults for `cruise_enabled`, `cruise_kp`, `cruise_ki` (inserted after `wheelie_button_mode`)
@@ -449,9 +453,7 @@ With `wheelie_button_mode` set to Down or Hold, the wheelie button can also swit
 
 It's gated so it never competes with the button's existing wheelie entry/exit behavior: Hold-mode entry already requires `abs_erpm > 100`, and Down-mode exit only acts once a wheelie is already in progress (`STATE_RUNNING`) — neither can be true while this feature is eligible (stationary, `STATE_THROTTLE`). A click burst is counted on each button rising edge and finalized once the button has been released for `MODE_SWITCH_CLICK_WINDOW` (any count other than 2 or 3 is ignored); a hold is detected while the button is still down past `MODE_SWITCH_HOLD_TIME`, which immediately discards the in-progress click count so the eventual release can't also be mistaken for finishing a click burst. The change to `wheelie_enabled` is applied directly to `d->float_conf` and takes effect immediately (nothing else caches or depends on it); it is not persisted to EEPROM, so it reverts to the last value written from VESC Tool after a power cycle.
 
-Each switch is confirmed with a motor buzz. This reuses the same `motor_control_play_tone()`/`stop_tone()` primitives that drive the `STATE_RUNNING`-only duty-cycle haptic feedback, but not that state machine itself: `haptic_feedback.c`'s existing `HapticFeedbackType`/beat-pattern logic is hard-gated to `STATE_RUNNING` and designed for a continuously-repeating alert tied to an ongoing condition (duty saturation, errors), so it doesn't fit a one-shot `STATE_THROTTLE` confirmation chime. Instead, `haptic_feedback.c`/`.h` gained a small, separate one-shot API on the same `HapticFeedback` struct (extended with `mode_switch_tone_timer`/`mode_switch_tone_clicks_left`/`mode_switch_tone_sustained`/`mode_switch_tone_on`/`mode_switch_tone_intensity`) — `haptic_feedback_play_mode_switch()` (called from `mode_switch_update()` above) starts it, `haptic_feedback_mode_switch_update()` (called once per main-loop tick, right next to `haptic_feedback_update()`) plays it out: 2 short clicks for Balance, 3 for Anti-loop (`MODE_SWITCH_CLICK_DURATION` on, `MODE_SWITCH_CLICK_GAP` apart), or one longer sustained tone (`MODE_SWITCH_OFF_TONE_DURATION` at `MODE_SWITCH_OFF_TONE_FREQUENCY`) for Off. It lives there rather than in `main.c` because it's squarely "motor-based audible/tactile feedback", the same responsibility `haptic_feedback.c` already owns; the two tone paths never run concurrently in practice since one only plays in `STATE_RUNNING` and the other only outside it.
-
-The tone/click intensity is `max(haptic.vibrate.strength, MODE_SWITCH_TONE_INTENSITY_MIN)` (not `startup_click_current`, which is for the unrelated push-start click, and clicks are driven directly rather than through `motor_control_play_click()`, which reads `startup_click_current` internally): `haptic.vibrate.strength` is the general motor-vibration haptic feedback strength already used for the duty/error alerts above, but it also defaults to 0A ("disables the vibrating... haptic alerts"), which would silently make every mode-switch confirmation inaudible by default. The floor lets a rider who's turned that setting up also get a louder confirmation, without ever going silent for the (default) riders who haven't.
+Each switch is confirmed with an audible tone played through `foc_play_tone()` at `haptic.notification.frequency`/`haptic.notification.strength` (the vibrate setting is not used). This doesn't reuse the `STATE_RUNNING`-only duty/error alert state machine in `haptic_feedback.c`, which is built for continuously repeating alerts; instead `haptic_feedback.c`/`.h` has a small separate one-shot API on the same `HapticFeedback` struct (`mode_switch_tone_timer`/`mode_switch_tone_clicks_left`/`mode_switch_tone_sustained`/`mode_switch_tone_on`): `haptic_feedback_play_mode_switch()` (called from `mode_switch_update()`) starts it and `haptic_feedback_mode_switch_update()` (once per main-loop tick) plays it out: 2 short clicks for Balance, 3 for Anti-loop, or one longer tone for Off. Setting `haptic.notification.strength` to 0 silences it. The cruise horn uses `haptic_feedback_horn()` the same way, at `haptic.horn_strength`.
 
 #### New `STATE_CRUISE` case
 
@@ -553,8 +555,8 @@ When deploying on a bike, set the following in the VESC Tool UI:
 |Wheel-E Cfg → Startup → Tolerances | Startup Pitch Axis Angle Tolerance (`startup_pitch_tolerance`) | `2–6°` | Smaller = later entry (less time to catch); larger = earlier but may trigger unintentionally |
 |Wheel-E Cfg → Stop | Pitch Axis Fault Cutoff (`fault_pitch`) | Tune per bike | Must be above wheelie angle to avoid spurious pitch faults during balance |
 |Wheel-E Cfg → Bike → Cruise control | Enable Cruise Control (`cruise_enabled`) | `true` | Must be on for RX pin to be configured and cruise to be available |
-|Wheel-E Cfg → Bike → Cruise control | Cruise Control KP (`cruise_kp`) | `2.0` | Start here; increase if speed response is sluggish |
-|Wheel-E Cfg → Bike → Cruise control | Cruise Control KI (`cruise_ki`) | `0.5` | Start here; increase if steady-state speed error persists on hills |
+|Wheel-E Cfg → Bike → Cruise control | Cruise Control KP (`cruise_kp`) | `20.0` | Start here; increase if speed response is sluggish |
+|Wheel-E Cfg → Bike → Cruise control | Cruise Control KI (`cruise_ki`) | `5.0` | Start here; increase if steady-state speed error persists on hills |
 |Wheel-E Cfg → Bike → Slave VESC (2WD) | CAN Forward ID (`can_forward_id`) | `0` | Set to the CAN ID of the slave VESC to enable 2WD forwarding; 0 = disabled |
 
 ---

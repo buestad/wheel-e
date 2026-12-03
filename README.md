@@ -73,6 +73,8 @@ Good to know:
 
 Anti-loop is a simpler control logic. This is useful to practice manual wheelies with added safety to prevent looping backwards.
 
+**NB:** Anti-loop will not apply negative torque when not rolling. Therefore it cannot prevent the bike from tipping backward at standstill, and it cannot wheelie backwards. Use the **Balance** mode if you want that functionality.
+
 * The bike stays in normal **Throttle** mode at all times.
 * As the front wheel rises toward the **Wheelie Target Pitch**, the throttle power fades out smoothly.
 * If the front wheel rises even higher, the bike applies **reverse (braking) current** to push the nose back down. This works even with the throttle released and is limited by the **Brake Lever Strength** setting.
@@ -87,18 +89,19 @@ Wheelie Button Mode set to Down or Hold, bike stationary:
 * Triple-click: **Anti-loop**
 * Press and hold for 1 second: **Off**
 
-The motor buzzes to confirm: 2 beeps, 3 beeps, or one long beep.
+The motor beeps (Notification Audible Frequency/Strength in Wheel-E Cfg / Haptic Feedback) to confirm: 2 beeps, 3 beeps, or one long beep.
 
 ## 5. Cruise control
 
 1. Ride in **Throttle** mode at the speed you want to hold.
-2. Press the **cruise button** (RX). The bike holds that speed.
-3. Press the cruise button again, or touch the **brake**, to exit.
+2. Briefly press the **cruise button** (RX). The bike holds that speed.
+3. Briefly press the cruise button again, or touch the **brake**, to exit.
 
 Notes:
 * Cruise only starts when the bike is moving.
 * Cruise is not available while in wheelie mode.
 * Cruise must be enabled in settings.
+* **Horn:** hold the cruise button for 1 s or more and the motor beeps until you release it (no cruise toggle). Works in Throttle and Cruise. Set the strength with **Horn Strength** (Wheel-E Cfg / Haptic Feedback); `0` disables it.
 
 ## 6. Settings guide
 
@@ -112,7 +115,7 @@ All settings are under **Wheel-E Cfg** in VESC Tool.
 * **Regen Brake Strength** (`0` %): braking when throttle is released. `0` = off.
 * **Throttle ADC Filter** (`0.1`): smooths throttle noise. Higher = smoother but slower.
 
-### Throttle and brake wiring calibration
+### Throttle and brake wiring calibration (Wheel-E Cfg / Bike)
 * **ADC1 Voltage Min / Center / Max** (`0.5` / `1.65` / `3.2` V): throttle voltage at rest, middle and full.
 * **ADC1 Invert** (off): turn on if the throttle works backwards.
 * **ADC2 Voltage Min / Max** (`0.5` / `3.2` V): brake voltage at rest and full.
@@ -129,23 +132,24 @@ Start with these voltages, and check the throttle/brake gauge in the main UI.
 If you have an analog brake lever, follow the same procedure for ADC2. 
 For a digital brake lever set the ADC2 min to `1.5` V and the ADC2 max to `2` V.
 
-### Wheelie
+### Wheelie (Wheel-E Cfg / Bike, except where noted)
 * **Wheelie Mode** (Balance): Off, Balance or Anti-loop.
 * **Wheelie Target Pitch** (start at `25`°): the angle the bike balances at. Tune per bike.
-* **Startup Pitch Tolerance** (`2` to `6`°): how early the wheelie engages. Smaller = later.
+* **Startup Pitch Tolerance** (Wheel-E Cfg / Startup, `2` to `6`°): how early the wheelie engages. Smaller = later.
 * **Wheelie Button Mode** (None): None / Down / Hold (see section 4).
 * **Wheelie Entry Rate** (`0` or `30` to `90` °/s): speed of rising into the wheelie. `0` = instant.
 * **Wheelie Exit Rate** (`0` or `30` to `90` °/s): speed of coming down. `0` = instant.
 * **Entry / Exit Rate Factor** (`0`): extra ramp speed per km/h.
 * **Wheelie Throttle Angle** (`0`°): extra degrees the throttle adds to the angle in wheelie mode (-10 to +10). `0` = off.
-* **Wheel-E Cfg / Stop / Pitch Fault Cutoff** (`60`°): **must be much higher than the wheelie angle**, or the bike will fault during a wheelie.
+* **Pitch Fault Cutoff** (Wheel-E Cfg / Stop, `60`°): **must be much higher than the wheelie angle**, or the bike will fault during a wheelie.
 
 Non-zero entry/exit rates below 20 °/s are raised to 20 °/s.
 
 ### Cruise (Bike / Cruise control)
 * **Enable Cruise Control** (on): required for cruise and the RX button.
-* **Cruise KP** (`2.0`): raise if speed response is sluggish.
-* **Cruise KI** (`0.5`): raise if the speed drifts on hills.
+* **Cruise KP** (`20.0`): raise if speed response is sluggish.
+* **Cruise KI** (`5.0`): raise if the speed drifts on hills.
+* **Horn Strength** (Wheel-E Cfg / Haptic Feedback, `3` V): audible beep strength while the cruise button is held 1 s or more; `0` = horn off. Uses the Notification Audible Frequency from the same tab.
 
 ### 2WD (Bike / Slave VESC)
 * **CAN Forward ID** (`0`): CAN ID of the second VESC. `0` = off.

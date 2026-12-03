@@ -49,12 +49,11 @@ typedef struct {
     // Uses motor_control_play_tone()/stop_tone() directly (not motor_control_play_click(),
     // whose intensity (mc->click_current) defaults to 0A / "stealthy" and would make this
     // silent by default) so it has its own guaranteed-audible minimum intensity, see
-    // MODE_SWITCH_TONE_INTENSITY_MIN in haptic_feedback.c.
+    // TONE_MODE_CURRENT_MIN in haptic_feedback.c.
     time_t mode_switch_tone_timer;
     uint8_t mode_switch_tone_clicks_left;
     bool mode_switch_tone_sustained;
     bool mode_switch_tone_on;
-    float mode_switch_tone_intensity;
 } HapticFeedback;
 
 void haptic_feedback_init(HapticFeedback *hf);
@@ -71,23 +70,21 @@ void haptic_feedback_update(
 );
 
 /**
- * Starts a one-shot confirmation tone through the motor: `clicks` short clicks spaced
- * apart, or (if `sustained`) a single longer tone, both at
- * max(tone_current, MODE_SWITCH_TONE_INTENSITY_MIN) intensity - letting a louder rider
- * preference (e.g. haptic.vibrate.strength) come through, but never silent. Call
- * haptic_feedback_mode_switch_update() every tick afterwards to play it out.
+ * Starts a one-shot confirmation tone (audible, via foc_play_tone with the notification
+ * frequency/strength): `clicks` short clicks, or (if `sustained`) a single longer tone.
+ * Call haptic_feedback_mode_switch_update() every tick afterwards to play it out.
  */
 void haptic_feedback_play_mode_switch(
-    HapticFeedback *hf,
-    MotorControl *mc,
-    const Time *time,
-    uint8_t clicks,
-    bool sustained,
-    float tone_current
+    HapticFeedback *hf, const Time *time, uint8_t clicks, bool sustained
 );
 
 /**
  * Services a tone started by haptic_feedback_play_mode_switch(). Call once per
  * main-loop tick.
  */
-void haptic_feedback_mode_switch_update(HapticFeedback *hf, MotorControl *mc, const Time *time);
+void haptic_feedback_mode_switch_update(HapticFeedback *hf, const Time *time);
+
+/**
+ * Starts (on) or stops the audible horn at haptic.horn.strength.
+ */
+void haptic_feedback_horn(HapticFeedback *hf, bool on);

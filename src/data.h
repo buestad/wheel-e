@@ -143,6 +143,12 @@ typedef struct {
 
     // Cruise control
     IoButton cruise_btn;
+    // Cruise button: short press toggles cruise on release, holding it for
+    // CRUISE_HOLD_TIME sounds the motor horn until release (cruise_button_update() in main.c).
+    time_t cruise_btn_timer;
+    bool cruise_btn_hold_fired;
+    bool cruise_btn_toggle;
+    bool cruise_horn_on;
     float cruise_target_speed;
     float cruise_pid_i;
 

@@ -77,6 +77,8 @@ HEADER
 // internal constants, not exposed as config. The confirmation tone itself is played
 // via haptic_feedback_play_mode_switch()/haptic_feedback_mode_switch_update().
 #define MODE_SWITCH_CLICK_WINDOW 0.4f  // s, max gap between clicks in a multi-click burst
+#define CRUISE_HOLD_TIME                                                                           \
+    1.0f  // s, cruise button hold time that sounds the horn instead of toggling
 #define MODE_SWITCH_HOLD_TIME 1.0f  // s, press-and-hold duration to switch back to Off
 
 typedef enum {
@@ -828,6 +830,30 @@ static float anti_loop_mult(Data *d) {
 // the button's normal wheelie entry/exit behavior: HOLD-mode entry already requires
 // d->motor.abs_erpm > 100, and DOWN-mode exit only acts once a wheelie is already in
 // progress (STATE_RUNNING), neither of which can be true here.
+static void cruise_button_update(Data *d) {
+    const IoButton *btn = &d->cruise_btn;
+    d->cruise_btn_toggle = false;
+
+    if (btn->pressed && !btn->prev) {
+        timer_refresh(&d->time, &d->cruise_btn_timer);
+        d->cruise_btn_hold_fired = false;
+    } else if (btn->pressed) {
+        if (timer_older(&d->time, d->cruise_btn_timer, CRUISE_HOLD_TIME)) {
+            d->cruise_btn_hold_fired = true;
+        }
+    } else if (btn->prev && !d->cruise_btn_hold_fired) {
+        d->cruise_btn_toggle = true;
+    }
+
+    bool horn = d->float_conf.cruise_enabled && btn->pressed && d->cruise_btn_hold_fired &&
+        d->float_conf.haptic.horn_strength > 0.0f &&
+        (d->state.state == STATE_THROTTLE || d->state.state == STATE_CRUISE);
+    if (horn != d->cruise_horn_on) {
+        haptic_feedback_horn(&d->haptic_feedback, horn);
+        d->cruise_horn_on = horn;
+    }
+}
+
 static void mode_switch_update(Data *d) {
     bool eligible = d->float_conf.wheelie_button_mode != WHEELIE_BTN_NONE &&
         d->motor.abs_erpm < 100 && d->state.state == STATE_THROTTLE;
@@ -851,37 +877,16 @@ static void mode_switch_update(Data *d) {
         d->float_conf.wheelie_enabled = WHEELIE_MODE_OFF;
         d->mode_switch_hold_fired = true;
         d->mode_switch_click_count = 0;
-        haptic_feedback_play_mode_switch(
-            &d->haptic_feedback,
-            &d->motor_control,
-            &d->time,
-            0,
-            true,
-            d->float_conf.haptic.vibrate.strength
-        );
+        haptic_feedback_play_mode_switch(&d->haptic_feedback, &d->time, 0, true);
     } else if (!d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
                timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_CLICK_WINDOW)) {
         // Burst finished: act on double/triple clicks, ignore any other count
         if (d->mode_switch_click_count == 2) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_BALANCE;
-            haptic_feedback_play_mode_switch(
-                &d->haptic_feedback,
-                &d->motor_control,
-                &d->time,
-                2,
-                false,
-                d->float_conf.haptic.vibrate.strength
-            );
+            haptic_feedback_play_mode_switch(&d->haptic_feedback, &d->time, 2, false);
         } else if (d->mode_switch_click_count == 3) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_ANTI_LOOP;
-            haptic_feedback_play_mode_switch(
-                &d->haptic_feedback,
-                &d->motor_control,
-                &d->time,
-                3,
-                false,
-                d->float_conf.haptic.vibrate.strength
-            );
+            haptic_feedback_play_mode_switch(&d->haptic_feedback, &d->time, 3, false);
         }
         d->mode_switch_click_count = 0;
     }
@@ -1023,8 +1028,9 @@ static void refloat_thd(void *arg) {
 
         io_buttons_update(&d->wheelie_btn, &d->cruise_btn, &d->float_conf);
 
+        cruise_button_update(d);
         mode_switch_update(d);
-        haptic_feedback_mode_switch_update(&d->haptic_feedback, &d->motor_control, &d->time);
+        haptic_feedback_mode_switch_update(&d->haptic_feedback, &d->time);
 
         // throttle_val is only computed in STATE_THROTTLE; don't leave a stale value elsewhere
         if (d->state.state != STATE_THROTTLE) {
@@ -1515,10 +1521,10 @@ static void refloat_thd(void *arg) {
                 d->balance_current.value = d->throttle_current;
             }
 
-            // Cruise control entry: rising edge of cruise button, only while rolling and not
-            // while Anti-loop is fading/reversing the throttle
-            if (d->float_conf.cruise_enabled && d->cruise_btn.pressed && !d->cruise_btn.prev &&
-                d->motor.abs_erpm > 100 && d->anti_loop_mult_value == 1.0f) {
+            // Cruise control entry: short press (toggle on release) of cruise button, only
+            // while rolling and not while Anti-loop is fading/reversing the throttle
+            if (d->float_conf.cruise_enabled && d->cruise_btn_toggle && d->motor.abs_erpm > 100 &&
+                d->anti_loop_mult_value == 1.0f) {
                 d->cruise_target_speed = d->motor.speed;
                 float limit = d->float_conf.throttle_speed_limit;
                 if (limit > 0.0f) {
@@ -1538,8 +1544,8 @@ static void refloat_thd(void *arg) {
                 break;
             }
 
-            // Exit cruise on rising edge of cruise button
-            if (d->cruise_btn.pressed && !d->cruise_btn.prev) {
+            // Exit cruise on short press of cruise button
+            if (d->cruise_btn_toggle) {
                 state_throttle(&d->state);
                 d->throttle_current = 0;
                 break;
@@ -1751,6 +1757,9 @@ static void data_init(Data *d) {
     state_init(&d->state);
     footpad_sensor_init(&d->footpad);
     haptic_feedback_init(&d->haptic_feedback);
+    d->cruise_btn_hold_fired = false;
+    d->cruise_btn_toggle = false;
+    d->cruise_horn_on = false;
     alert_tracker_init(&d->alert_tracker);
     reverse_stop_init(&d->reverse_stop);
 

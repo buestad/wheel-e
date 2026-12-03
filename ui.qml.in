@@ -2303,6 +2303,7 @@ Item {
         ["turn_tilt.setpoint", {"name": "Turn Tilt Setpoint", "color": "#e095af", "visible": false, "scalingGroup": "pitch"}],
         ["remote.setpoint", {"name": "Remote Setpoint", "color": "#803a4d", "visible": false, "scalingGroup": "pitch"}],
         ["setpoint", {"name": "Setpoint", "color": "#e57e20", "visible": true, "scalingGroup": "pitch"}],
+        ["wheelie_enabled", {"name": "Wheelie Mode", "color": "#d4a017", "visible": false}],
         ["wheelie_throttle_offset", {"name": "Wheelie Throttle Offset", "color": "#a2678e", "visible": false, "scalingGroup": "pitch"}],
         ["anti_loop_mult", {"name": "Anti-loop Multiplier", "color": "#63c339", "visible": false, "scalingGroup": "current"}],
 
