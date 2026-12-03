@@ -1444,6 +1444,15 @@ static void refloat_thd(void *arg) {
                 current *= d->anti_loop_mult_value;
             }
 
+            // Anti-loop pull-down, like the stand-alone wheelie limiter: independent of the
+            // throttle so it still works if the rider lets off. Limited by the configured
+            // brake current (throttle_brake_percent of the max brake current). The brake
+            // lever keeps priority.
+            if (!brake_active && d->anti_loop_mult_value < 0.0f) {
+                current = d->anti_loop_mult_value * (d->float_conf.throttle_brake_percent / 100.0f) *
+                    fabsf(d->motor.current_min);
+            }
+
             // set current request. Ignore current below deadband
             if (current < -deadband) {
                 motor_control_request_brake_current(&d->motor_control, -current);

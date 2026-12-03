@@ -75,7 +75,7 @@ Anti-loop is a simpler control logic. This is useful to practice manual wheelies
 
 * The bike stays in normal **Throttle** mode at all times.
 * As the front wheel rises toward the **Wheelie Target Pitch**, the throttle power fades out smoothly.
-* If the front wheel rises even higher, the bike applies **reverse (braking) current** to push the nose back down.
+* If the front wheel rises even higher, the bike applies **reverse (braking) current** to push the nose back down. This works even with the throttle released and is limited by the **Brake Lever Strength** setting.
 * The fade starts earlier if the front wheel is rising quickly.
 * **Startup Pitch Tolerance** sets the width of the fade zone. Example: target 25° and tolerance 4° means full power below 21°, no power at 29°, and full reverse at 37°.
 
