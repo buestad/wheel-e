@@ -7911,7 +7911,7 @@ Item {
                     Item {
                         id: wheelieAngleControl
                         width: parent.width
-                        height: wheelieModeButtons.height + 0.15 * unit + wheelieAngleColumn.height
+                        height: wheelieModeLabel.height + wheelieModeButtons.height + 0.15 * unit + wheelieAngleColumn.height
                         readonly property real wheelieLabelHeight: 0.5 * unit
                         // Prefer the live realtime value (always sent, reflects button-driven
                         // mode switches on the bike immediately) and fall back to the cached
@@ -7933,10 +7933,21 @@ Item {
                         // for the other mode while one is selected, light gray (lightText)
                         // for both while off (neither selected). Clicking the already
                         // selected button turns wheelie mode off.
+                        LText {
+                            id: wheelieModeLabel
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: parent.top
+                            text: "Wheelie mode"
+                            height: wheelieAngleControl.wheelieLabelHeight
+                            verticalAlignment: Text.AlignVCenter
+                            width: parent.width - 2 * unit
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+
                         Row {
                             id: wheelieModeButtons
                             anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.top: parent.top
+                            anchors.top: wheelieModeLabel.bottom
                             width: parent.width - 2 * unit
                             height: 0.8 * unit
                             spacing: 0.25 * unit
@@ -7969,10 +7980,10 @@ Item {
                                     onClicked: wheelieAngleControl.applyWheelieMode(selected ? 0 : modelData.mode)
 
                                     contentItem: Text {
-                                        anchors.centerIn: parent
                                         color: wheelieModeButton.stateColor
                                         font.pixelSize: 0.4 * unit
                                         horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
                                         text: modelData.label
                                     }
 
