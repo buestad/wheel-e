@@ -883,17 +883,21 @@ static void mode_switch_update(Data *d) {
         d->mode_switch_click_count++;
         d->mode_switch_hold_fired = false;
         timer_refresh(&d->time, &d->mode_switch_timer);
-    } else if (d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
-               !d->mode_switch_hold_fired && d->float_conf.wheelie_enabled != WHEELIE_MODE_OFF &&
-               timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_HOLD_TIME)) {
+    } else if (
+        d->wheelie_btn.pressed && d->mode_switch_click_count > 0 && !d->mode_switch_hold_fired &&
+        d->float_conf.wheelie_enabled != WHEELIE_MODE_OFF &&
+        timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_HOLD_TIME)
+    ) {
         // Held long enough: back to Off. Discard the click count so this press's
         // eventual release can't also be mistaken for finishing a click burst.
         d->float_conf.wheelie_enabled = WHEELIE_MODE_OFF;
         d->mode_switch_hold_fired = true;
         d->mode_switch_click_count = 0;
         haptic_feedback_play_mode_switch(&d->haptic_feedback, &d->time, 0, true);
-    } else if (!d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
-               timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_CLICK_WINDOW)) {
+    } else if (
+        !d->wheelie_btn.pressed && d->mode_switch_click_count > 0 &&
+        timer_older(&d->time, d->mode_switch_timer, MODE_SWITCH_CLICK_WINDOW)
+    ) {
         // Burst finished: act on double/triple clicks, ignore any other count
         if (d->mode_switch_click_count == 2) {
             d->float_conf.wheelie_enabled = WHEELIE_MODE_BALANCE;
@@ -1524,12 +1528,14 @@ static void refloat_thd(void *arg) {
                 // Always ramp (rate 0 is treated as an uncapped/instant rate below), so the
                 // pitch-lead clamp in STATE_RUNNING applies uniformly regardless of rate.
                 d->wheelie_entering = true;
-            } else if (d->float_conf.wheelie_enabled == WHEELIE_MODE_BALANCE &&
-                       d->footpad.adc2_mapped == 0.0f && d->wheelie_entry_armed &&
-                       (d->float_conf.wheelie_button_mode == WHEELIE_BTN_NONE ||
-                        d->float_conf.wheelie_button_mode == WHEELIE_BTN_DOWN) &&
-                       d->imu.balance_pitch >= (d->float_conf.wheelie_target_pitch -
-                                                d->float_conf.startup_pitch_tolerance)) {
+            } else if (
+                d->float_conf.wheelie_enabled == WHEELIE_MODE_BALANCE &&
+                d->footpad.adc2_mapped == 0.0f && d->wheelie_entry_armed &&
+                (d->float_conf.wheelie_button_mode == WHEELIE_BTN_NONE ||
+                 d->float_conf.wheelie_button_mode == WHEELIE_BTN_DOWN) &&
+                d->imu.balance_pitch >=
+                    (d->float_conf.wheelie_target_pitch - d->float_conf.startup_pitch_tolerance)
+            ) {
                 engage(d);
                 d->setpoint_target = d->float_conf.wheelie_target_pitch;
                 d->balance_current.value = d->throttle_current;
